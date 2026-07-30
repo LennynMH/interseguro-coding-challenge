@@ -1,0 +1,67 @@
+# Deploy solo api-node → Cloud Run
+#
+# Desde la raíz del repo:
+#   gcloud builds submit ./api-node --config=api-node/cloudbuild.yaml `
+#     --substitutions=_REGION=us-central1,_JWT_SECRET=cambia-esto,_AUTH_PASSWORD=demo123
+
+substitutions:
+  _REGION: us-central1
+  _REPO: interseguro
+  _SERVICE: interseguro-api-node
+  _AUTH_USER: demo
+  _AUTH_PASSWORD: demo123
+  _JWT_SECRET: interseguro-dev-secret
+  _JWT_EXPIRES_IN: 2h
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+images:
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/api-node:${BUILD_ID}
+
+steps:
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    id: ensure-artifact-repo
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        gcloud artifacts repositories describe ${_REPO} --location=${_REGION} \
+          || gcloud artifacts repositories create ${_REPO} \
+               --repository-format=docker \
+               --location=${_REGION} \
+               --description="Interseguro challenge images"
+
+  - name: gcr.io/cloud-builders/docker
+    id: build
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/api-node:${BUILD_ID}
+      - .
+
+  - name: gcr.io/cloud-builders/docker
+    id: push
+    args:
+      - push
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/api-node:${BUILD_ID}
+
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    id: deploy
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        IMG="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/api-node:${BUILD_ID}"
+        gcloud run deploy ${_SERVICE} \
+          --image="$$IMG" \
+          --region="${_REGION}" \
+          --platform=managed \
+          --allow-unauthenticated \
+          --port=3001 \
+          --set-env-vars="JWT_SECRET=${_JWT_SECRET},AUTH_USER=${_AUTH_USER},AUTH_PASSWORD=${_AUTH_PASSWORD},JWT_EXPIRES_IN=${_JWT_EXPIRES_IN}"
+        URL="$$(gcloud run services describe ${_SERVICE} --region=${_REGION} --format='value(status.url)')"
+        echo "===== api-node OK ====="
+        echo "$$URL"

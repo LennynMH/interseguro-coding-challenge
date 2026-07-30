@@ -1,0 +1,46 @@
+# Blueprint Render.com — desplegar desde el repo
+# Tras el primer deploy, verifica NODE_API_URL y VITE_API_GO_URL con https://
+# Ver docs/despliegue-cloud.md
+
+services:
+  - type: web
+    name: interseguro-api-node
+    runtime: docker
+    plan: free
+    rootDir: api-node
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: JWT_SECRET
+        sync: false
+      - key: AUTH_USER
+        value: demo
+      - key: AUTH_PASSWORD
+        sync: false
+
+  - type: web
+    name: interseguro-api-go
+    runtime: docker
+    plan: free
+    rootDir: api-go
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_API_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: AUTH_USER
+        value: demo
+      - key: AUTH_PASSWORD
+        sync: false
+
+  - type: web
+    name: interseguro-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_GO_URL
+        sync: false

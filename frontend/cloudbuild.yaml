@@ -1,0 +1,73 @@
+# Deploy solo frontend → Cloud Run
+#
+# Requiere la URL de api-go ya desplegada (_VITE_API_GO_URL) en tiempo de build.
+#
+# Desde la raíz del repo:
+#   gcloud builds submit ./frontend --config=frontend/cloudbuild.yaml `
+#     --substitutions=_REGION=us-central1,_VITE_API_GO_URL=https://interseguro-api-go-xxxx.run.app
+
+substitutions:
+  _REGION: us-central1
+  _REPO: interseguro
+  _SERVICE: interseguro-frontend
+  _VITE_API_GO_URL: https://REPLACE_WITH_API_GO_URL
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+images:
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/frontend:${BUILD_ID}
+
+steps:
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    id: ensure-artifact-repo
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        gcloud artifacts repositories describe ${_REPO} --location=${_REGION} \
+          || gcloud artifacts repositories create ${_REPO} \
+               --repository-format=docker \
+               --location=${_REGION} \
+               --description="Interseguro challenge images"
+
+  - name: gcr.io/cloud-builders/docker
+    id: build
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        if [[ "${_VITE_API_GO_URL}" == *"REPLACE_WITH"* ]]; then
+          echo "ERROR: pasa _VITE_API_GO_URL con la URL real de api-go" >&2
+          exit 1
+        fi
+        docker build \
+          --build-arg "VITE_API_GO_URL=${_VITE_API_GO_URL}" \
+          -t "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/frontend:${BUILD_ID}" \
+          .
+
+  - name: gcr.io/cloud-builders/docker
+    id: push
+    args:
+      - push
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/frontend:${BUILD_ID}
+
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    id: deploy
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        IMG="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/frontend:${BUILD_ID}"
+        gcloud run deploy ${_SERVICE} \
+          --image="$$IMG" \
+          --region="${_REGION}" \
+          --platform=managed \
+          --allow-unauthenticated \
+          --port=80
+        URL="$$(gcloud run services describe ${_SERVICE} --region=${_REGION} --format='value(status.url)')"
+        echo "===== frontend OK ====="
+        echo "$$URL"

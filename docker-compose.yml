@@ -1,0 +1,53 @@
+services:
+  api-node:
+    build:
+      context: ./api-node
+    container_name: interseguro-api-node
+    ports:
+      # Host 3101 para evitar choque con otros contenedores en :3001
+      - "3101:3001"
+    environment:
+      PORT: 3001
+      JWT_SECRET: ${JWT_SECRET:-interseguro-dev-secret}
+      AUTH_USER: ${AUTH_USER:-demo}
+      AUTH_PASSWORD: ${AUTH_PASSWORD:-demo123}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  api-go:
+    build:
+      context: ./api-go
+    container_name: interseguro-api-go
+    ports:
+      # Host 3100 para evitar choque con otros contenedores en :3000
+      - "3100:3000"
+    environment:
+      PORT: 3000
+      NODE_API_URL: http://api-node:3001
+      JWT_SECRET: ${JWT_SECRET:-interseguro-dev-secret}
+      AUTH_USER: ${AUTH_USER:-demo}
+      AUTH_PASSWORD: ${AUTH_PASSWORD:-demo123}
+    depends_on:
+      api-node:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_GO_URL: http://localhost:3100
+    container_name: interseguro-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - api-go
